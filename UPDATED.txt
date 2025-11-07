@@ -1,0 +1,202 @@
+.MODEL SMALL
+.STACK 100H
+.DATA
+msg1 DB 'Enter Household No (1-3): $'
+msg2 DB 13, 10, 'Enter Hour (0-23): $'
+msg3 DB 13, 10, 'Motor Status: ON$'
+msg4 DB 13, 10, 'Motor Status: OFF - Penalty Applied$'
+msg5 DB 13, 10, 'Total Usage: $'
+msg6 DB 13, 10, 'Penalty: YES$'
+msg7 DB 13, 10, 'Penalty: NO$'
+msg8 DB 13, 10, 'Penalty is applied, you still want water? (Y/N): $'
+msg9 DB 13, 10, 'Fine amount: ', '$'
+msg_exit DB 13, 10, 'Exiting...$'
+
+hour DB ?
+house DB ?
+digit1 DB ?
+digit2 DB ?
+answer DB ?
+
+usage DB 3 DUP(0)
+penalty DB 3 DUP(0)
+
+.CODE
+MAIN PROC
+    MOV AX, @DATA
+    MOV DS, AX
+
+    ; Prompt for household number
+    LEA DX, msg1
+    MOV AH, 09H
+    INT 21H
+
+    MOV AH, 01H        ; Read single char for house no.
+    INT 21H
+    SUB AL, '0'
+    CMP AL, 1
+    JB invalid_house
+    CMP AL, 3
+    JA invalid_house
+    MOV house, AL
+    DEC house           ; zero-based index for arrays
+
+    ; Prompt for hour input (two digits)
+    LEA DX, msg2
+    MOV AH, 09H
+    INT 21H
+
+    MOV AH, 01H        ; read first digit of hour
+    INT 21H
+    SUB AL, '0'
+    MOV digit1, AL
+
+    MOV AH, 01H        ; read second digit of hour
+    INT 21H
+    SUB AL, '0'
+    MOV digit2, AL
+
+    ; Calculate hour = digit1 * 10 + digit2 using shifts and adds (no MUL)
+    MOV AL, digit1
+    MOV AH, 0
+    MOV BL, AL
+    SHL AL, 3          ; digit1 * 8
+    MOV BH, BL
+    SHL BH, 1          ; digit1 * 2
+    ADD AL, BH         ; digit1 * 10
+    ADD AL, digit2     ; digit1*10 + digit2
+    MOV hour, AL
+
+    CMP hour, 23
+    JA invalid_hour
+
+    MOV AL, house
+    MOV AH, 0
+    MOV SI, AX
+
+    ; Check motor ON/OFF status by hour
+    MOV AL, hour
+    CMP AL, 6
+    JL motor_off
+    CMP AL, 9
+    JLE motor_on
+    CMP AL, 18
+    JL motor_off
+    CMP AL, 21
+    JLE motor_on
+
+motor_off:
+    ; Increment usage[SI]
+    MOV AL, usage[SI]
+    INC AL
+    MOV usage[SI], AL
+
+    ; Set penalty[SI] = 1
+    MOV penalty[SI], 1
+
+    LEA DX, msg4
+    MOV AH, 09H
+    INT 21H
+
+    ; Ask if user still wants water despite penalty
+    LEA DX, msg8
+    MOV AH, 09H
+    INT 21H
+
+    MOV AH, 01H
+    INT 21H
+    MOV answer, AL
+
+    CMP answer, 'Y'
+    JE show_fine
+    CMP answer, 'y'
+    JE show_fine
+
+    ; If no or other, exit program
+    JMP exit
+
+show_fine:
+    LEA DX, msg9
+    MOV AH, 09H
+    INT 21H
+
+    MOV DL, '$'
+    MOV AH, 02H
+    INT 21H
+
+    MOV DL, '5'
+    MOV AH, 02H
+    INT 21H
+
+    JMP show_data
+
+motor_on:
+    ; Increment usage[SI]
+    MOV AL, usage[SI]
+    INC AL
+    MOV usage[SI], AL
+
+    ; Clear penalty[SI]
+    MOV penalty[SI], 0
+
+    LEA DX, msg3
+    MOV AH, 09H
+    INT 21H
+
+show_data:
+    ; Display total usage as decimal (up to 2 digits)
+    LEA DX, msg5
+    MOV AH, 09H
+    INT 21H
+
+    MOV AL, usage[SI]
+    MOV AH, 0
+    MOV BL, 10
+    DIV BL            ; AL = tens digit, AH = ones digit (remainder)
+
+    CMP AL, 0
+    JE display_ones_only
+
+    ADD AL, '0'       ; tens digit ASCII
+    MOV DL, AL
+    MOV AH, 02H
+    INT 21H
+
+display_ones_only:
+    ADD AH, '0'       ; ones digit ASCII
+    MOV DL, AH
+    MOV AH, 02H
+    INT 21H
+
+    ; Display penalty status
+    MOV AL, penalty[SI]
+    CMP AL, 1
+    JE show_penalty
+
+    LEA DX, msg7
+    MOV AH, 09H
+    INT 21H
+    JMP exit
+
+show_penalty:
+    LEA DX, msg6
+    MOV AH, 09H
+    INT 21H
+    JMP exit
+
+invalid_house:
+    ; Invalid house number input: exit
+    MOV AH, 4CH
+    INT 21H
+
+invalid_hour:
+    ; Invalid hour input: exit
+    MOV AH, 4CH
+    INT 21H
+
+exit:
+    MOV AH, 4CH
+    INT 21H
+
+MAIN ENDP
+END MAIN
